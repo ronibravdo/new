@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>אקווריום Boids - סימולציה אינטראקטיבית</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #020c1b;
+            --primary-color: #64ffda;
+            --secondary-color: #0a192f;
+            --text-color: #ccd6f6;
+            --accent-color: #00b4d8;
+            --glass-bg: rgba(2, 12, 27, 0.7);
+            --glass-border: rgba(100, 255, 218, 0.1);
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-color);
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Glassmorphism UI */
+        .ui-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 10;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 25px;
+            width: 300px;
+            box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
+            transition: all 0.3s ease;
+        }
+
+        .ui-container:hover {
+            border-color: rgba(100, 255, 218, 0.2);
+            box-shadow: 0 25px 50px -12px rgba(100, 255, 218, 0.1);
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-top: 0;
+            margin-bottom: 5px;
+            color: var(--primary-color);
+            text-shadow: 0 0 10px rgba(100, 255, 218, 0.3);
+        }
+
+        p.subtitle {
+            font-size: 0.85rem;
+            color: #8892b0;
+            margin-bottom: 20px;
+            margin-top: 0;
+        }
+
+        .control-group {
+            margin-bottom: 18px;
+        }
+
+        .control-group:last-child {
+            margin-bottom: 0;
+        }
+
+        label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+            font-weight: 400;
+        }
+
+        .val-display {
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.1);
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+            transition: background 0.3s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--primary-color);
+            transition: transform 0.1s, background-color 0.1s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            background: #a5f3fc;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: #8892b0;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 15px;
+            margin-top: 15px;
+        }
+
+        .interactive-tip {
+            font-size: 0.8rem;
+            color: var(--accent-color);
+            text-align: center;
+            margin-top: 15px;
+            font-style: italic;
+        }
+
+        /* Ambient background glow */
+        .glow {
+            position: absolute;
+            width: 600px;
+            height: 600px;
+            background: radial-gradient(circle, rgba(0, 180, 216, 0.15) 0%, rgba(0,0,0,0) 70%);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 0;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="glow"></div>
+    <canvas id="canvas"></canvas>
+
+    <div class="ui-container">
+        <h1>אקווריום Boids</h1>
+        <p class="subtitle">סימולציה פיזיקלית של להקת דגים</p>
+
+        <div class="control-group">
+            <label><span>כמות דגים</span><span id="count-val" class="val-display">150</span></label>
+            <input type="range" id="count-slider" min="10" max="300" value="150">
+        </div>
+
+        <div class="control-group">
+            <label><span>מהירות מקסימלית</span><span id="speed-val" class="val-display">3.0</span></label>
+            <input type="range" id="speed-slider" min="1" max="8" step="0.1" value="3.0">
+        </div>
+
+        <div class="control-group">
+            <label><span>מרחק הפרדה (Separation)</span><span id="sep-val" class="val-display">25</span></label>
+            <input type="range" id="sep-slider" min="5" max="100" value="25">
+        </div>
+
+        <div class="control-group">
+            <label><span>מרחק לכידות (Cohesion)</span><span id="coh-val" class="val-display">50</span></label>
+            <input type="range" id="coh-slider" min="10" max="150" value="50">
+        </div>
+
+        <div class="control-group">
+            <label><span>מרחק התאמה (Alignment)</span><span id="ali-val" class="val-display">50</span></label>
+            <input type="range" id="ali-slider" min="10" max="150" value="50">
+        </div>
+
+        <div class="stats">
+            <span>FPS: <span id="fps">0</span></span>
+            <span>אינטראקציה: <span id="mode">משיכה</span></span>
+        </div>
+        
+        <div class="interactive-tip">
+            קליק בעכבר למשיכת הדגים | מקש רווח לשינוי מצב
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Setup canvas size
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // UI Elements
+        const countSlider = document.getElementById('count-slider');
+        const countVal = document.getElementById('count-val');
+        const speedSlider = document.getElementById('speed-slider');
+        const speedVal = document.getElementById('speed-val');
+        const sepSlider = document.getElementById('sep-slider');
+        const sepVal = document.getElementById('sep-val');
+        const cohSlider = document.getElementById('coh-slider');
+        const cohVal = document.getElementById('coh-val');
+        const aliSlider = document.getElementById('ali-slider');
+        const aliVal = document.getElementById('ali-val');
+        const fpsDisplay = document.getElementById('fps');
+        const modeDisplay = document.getElementById('mode');
+
+        // Settings
+        const settings = {
+            count: parseInt(countSlider.value),
+            maxSpeed: parseFloat(speedSlider.value),
+            maxForce: 0.05,
+            separationDist: parseFloat(sepSlider.value),
+            cohesionDist: parseFloat(cohSlider.value),
+            alignmentDist: parseFloat(aliSlider.value),
+            mouseInteraction: 'attract' // 'attract' or 'repel'
+        };
+
+        // UI Listeners
+        countSlider.addEventListener('input', (e) => {
+            countVal.textContent = e.target.value;
+            settings.count = parseInt(e.target.value);
+            adjustBoidsCount();
+        });
+        speedSlider.addEventListener('input', (e) => {
+            speedVal.textContent = parseFloat(e.target.value).toFixed(1);
+            settings.maxSpeed = parseFloat(e.target.value);
+        });
+        sepSlider.addEventListener('input', (e) => {
+            sepVal.textContent = e.target.value;
+            settings.separationDist = parseFloat(e.target.value);
+        });
+        cohSlider.addEventListener('input', (e) => {
+            cohVal.textContent = e.target.value;
+            settings.cohesionDist = parseFloat(e.target.value);
+        });
+        aliSlider.addEventListener('input', (e) => {
+            aliVal.textContent = e.target.value;
+            settings.alignmentDist = parseFloat(e.target.value);
+        });
+
+        // Mouse & Keyboard State
+        const mouse = { x: null, y: null, pressed: false };
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        window.addEventListener('mousedown', () => mouse.pressed = true);
+        window.addEventListener('mouseup', () => mouse.pressed = false);
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                settings.mouseInteraction = settings.mouseInteraction === 'attract' ? 'repel' : 'attract';
+                modeDisplay.textContent = settings.mouseInteraction === 'attract' ? 'משיכה' : 'דחייה';
+                e.preventDefault();
+            }
+        });
+
+        // Vector Helper Functions
+        const vec = {
+            create: (x = 0, y = 0) => ({ x, y }),
+            add: (v1, v2) => ({ x: v1.x + v2.x, y: v1.y + v2.y }),
+            sub: (v1, v2) => ({ x: v1.x - v2.x, y: v1.y - v2.y }),
+            mult: (v, n) => ({ x: v.x * n, y: v.y * n }),
+            div: (v, n) => ({ x: v.x / n, y: v.y / n }),
+            mag: (v) => Math.sqrt(v.x * v.x + v.y * v.y),
+            normalize: (v) => {
+                const m = vec.mag(v);
+                return m > 0 ? vec.div(v, m) : vec.create();
+            },
+            limit: (v, max) => {
+                const m = vec.mag(v);
+                return m > max ? vec.mult(vec.normalize(v), max) : v;
+            },
+            dist: (v1, v2) => vec.mag(vec.sub(v1, v2))
+        };
+
+        // Boid Class
+        class Boid {
+            constructor(x, y) {
+                this.pos = vec.create(x, y);
+                this.vel = vec.create((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
+                this.vel = vec.mult(vec.normalize(this.vel), settings.maxSpeed);
+                this.acc = vec.create();
+                this.size = 4 + Math.random() * 3;
+                this.wiggleOffset = Math.random() * 100;
+                // Varying shades of blue/cyan
+                const hue = 180 + Math.random() * 40; // 180 to 220
+                this.color = `hsla(${hue}, 100%, 60%, 0.8)`;
+                this.glow = `hsla(${hue}, 100%, 60%, 0.3)`;
+            }
+
+            update() {
+                this.vel = vec.add(this.vel, this.acc);
+                this.vel = vec.limit(this.vel, settings.maxSpeed);
+                this.pos = vec.add(this.pos, this.vel);
+                this.acc = vec.create(0, 0); // Reset acceleration
+                this.wiggleOffset += 0.2 * (vec.mag(this.vel) / settings.maxSpeed);
+
+                // Borders
+                if (this.pos.x < -20) this.pos.x = canvas.width + 20;
+                if (this.pos.x > canvas.width + 20) this.pos.x = -20;
+                if (this.pos.y < -20) this.pos.y = canvas.height + 20;
+                if (this.pos.y > canvas.height + 20) this.pos.y = -20;
+            }
+
+            applyForce(force) {
+                this.acc = vec.add(this.acc, force);
+            }
+
+            flock(boids) {
+                let sep = vec.create();
+                let ali = vec.create();
+                let coh = vec.create();
+                let count = 0;
+                let sepCount = 0;
+
+                for (let other of boids) {
+                    const d = vec.dist(this.pos, other.pos);
+
+                    if (d > 0 && d < settings.cohesionDist) {
+                        // Cohesion & Alignment can share the same neighborhood
+                        coh = vec.add(coh, other.pos);
+                        ali = vec.add(ali, other.vel);
+                        count++;
+                    }
+
+                    if (d > 0 && d < settings.separationDist) {
+                        let diff = vec.sub(this.pos, other.pos);
+                        diff = vec.normalize(diff);
+                        diff = vec.div(diff, d); // Closer = stronger force
+                        sep = vec.add(sep, diff);
+                        sepCount++;
+                    }
+                }
+
+                if (count > 0) {
+                    // Cohesion
+                    coh = vec.div(coh, count);
+                    coh = vec.sub(coh, this.pos);
+                    coh = vec.normalize(coh);
+                    coh = vec.mult(coh, settings.maxSpeed);
+                    let steerCoh = vec.sub(coh, this.vel);
+                    steerCoh = vec.limit(steerCoh, settings.maxForce);
+                    this.applyForce(vec.mult(steerCoh, 1.0));
+
+                    // Alignment
+                    ali = vec.div(ali, count);
+                    ali = vec.normalize(ali);
+                    ali = vec.mult(ali, settings.maxSpeed);
+                    let steerAli = vec.sub(ali, this.vel);
+                    steerAli = vec.limit(steerAli, settings.maxForce);
+                    this.applyForce(vec.mult(steerAli, 1.0));
+                }
+
+                if (sepCount > 0) {
+                    sep = vec.div(sep, sepCount);
+                    sep = vec.normalize(sep);
+                    sep = vec.mult(sep, settings.maxSpeed);
+                    let steerSep = vec.sub(sep, this.vel);
+                    steerSep = vec.limit(steerSep, settings.maxForce * 1.5);
+                    this.applyForce(vec.mult(steerSep, 1.5));
+                }
+
+                // Mouse Interaction
+                if (mouse.pressed && mouse.x !== null) {
+                    const d = vec.dist(this.pos, mouse);
+                    if (d < 300) {
+                        let force = vec.sub(mouse, this.pos);
+                        force = vec.normalize(force);
+                        force = vec.mult(force, settings.maxSpeed);
+                        
+                        let steer = vec.sub(force, this.vel);
+                        steer = vec.limit(steer, settings.maxForce * 2);
+                        
+                        if (settings.mouseInteraction === 'repel') {
+                            steer = vec.mult(steer, -1);
+                        }
+                        this.applyForce(steer);
+                    }
+                }
+            }
+
+            draw() {
+                const angle = Math.atan2(this.vel.y, this.vel.x);
+                ctx.save();
+                ctx.translate(this.pos.x, this.pos.y);
+                ctx.rotate(angle);
+
+                // Wiggle effect for the tail
+                const wiggle = Math.sin(this.wiggleOffset) * 4;
+
+                // Draw fish body
+                ctx.beginPath();
+                ctx.moveTo(this.size * 2, 0); // Nose
+                ctx.quadraticCurveTo(this.size, this.size, -this.size, this.size / 2); // Top
+                ctx.lineTo(-this.size * 1.5, wiggle); // Tail center
+                ctx.lineTo(-this.size, -this.size / 2); // Bottom
+                ctx.quadraticCurveTo(this.size, -this.size, this.size * 2, 0); // Nose
+                ctx.closePath();
+
+                // Fill with gradient/color
+                ctx.fillStyle = this.color;
+                
+                // Glow effect
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.glow;
+                
+                ctx.fill();
+
+                // Draw simple tail fin
+                ctx.beginPath();
+                ctx.moveTo(-this.size * 1.5, wiggle);
+                ctx.lineTo(-this.size * 2.5, wiggle + this.size + wiggle*0.5);
+                ctx.lineTo(-this.size * 2, wiggle);
+                ctx.lineTo(-this.size * 2.5, wiggle - this.size + wiggle*0.5);
+                ctx.closePath();
+                ctx.fillStyle = this.color;
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        // Initialize Boids
+        let boids = [];
+        function init() {
+            boids = [];
+            for (let i = 0; i < settings.count; i++) {
+                boids.push(new Boid(Math.random() * canvas.width, Math.random() * canvas.height));
+            }
+        }
+
+        function adjustBoidsCount() {
+            if (boids.length < settings.count) {
+                for (let i = boids.length; i < settings.count; i++) {
+                    boids.push(new Boid(Math.random() * canvas.width, Math.random() * canvas.height));
+                }
+            } else if (boids.length > settings.count) {
+                boids.splice(settings.count);
+            }
+        }
+
+        init();
+
+        // FPS Counter
+        let lastTime = 0;
+        let frames = 0;
+        let fps = 0;
+        let fpsInterval = 1000;
+        let lastFpsUpdate = 0;
+
+        // Animation Loop
+        function animate(currentTime) {
+            // Semi-transparent clear for motion trail
+            ctx.fillStyle = 'rgba(2, 12, 27, 0.15)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw ambient water grid or effects if needed (kept simple for performance)
+            
+            // Update and draw boids
+            for (let boid of boids) {
+                boid.flock(boids);
+                boid.update();
+                boid.draw();
+            }
+
+            // FPS Calculation
+            frames++;
+            if (currentTime - lastFpsUpdate > fpsInterval) {
+                fps = Math.round((frames * 1000) / (currentTime - lastFpsUpdate));
+                fpsDisplay.textContent = fps;
+                frames = 0;
+                lastFpsUpdate = currentTime;
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Start animation
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
